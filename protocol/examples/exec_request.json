@@ -1,0 +1,7 @@
+{
+  "session_id": "sess-demo-001",
+  "snapshot_path": "./fixtures/sample_project",
+  "command": ["bash", "build.sh"],
+  "timeout_ms": 5000,
+  "work_root": ""
+}

@@ -1,0 +1,10 @@
+{
+  "session_id": "sess-timeout-001",
+  "status": "timeout",
+  "exit_code": -1,
+  "duration_ms": 1005,
+  "stdout": "spawned background worker\n",
+  "stderr": "",
+  "view_path": "/tmp/schrodinger-mock-sess-timeout-001/merged",
+  "error_msg": "process exceeded timeout_ms and process group was terminated"
+}

@@ -1,0 +1,16 @@
+{
+  "description": "Stage 5 fixed-metric public benchmark dataset (matches problem statement).",
+  "candidates": [
+    { "world": "A", "passed_tests": 8,  "total_tests": 10, "changed_files": 3,  "duration_ms": 1200 },
+    { "world": "B", "passed_tests": 10, "total_tests": 10, "changed_files": 12, "duration_ms": 2400 },
+    { "world": "C", "passed_tests": 10, "total_tests": 10, "changed_files": 4,  "duration_ms": 1400 },
+    { "world": "D", "passed_tests": 9,  "total_tests": 10, "changed_files": 2,  "duration_ms": 800  },
+    { "world": "E", "passed_tests": 10, "total_tests": 10, "changed_files": 7,  "duration_ms": 1100 }
+  ],
+  "expected": {
+    "min_8_minimal":  { "recommended": "D", "order": ["D", "A", "C", "E", "B"] },
+    "min_10_minimal": { "recommended": "C", "order": ["C", "E", "B"] },
+    "min_8_fastest":  { "recommended": "D", "order": ["D", "E", "A", "C", "B"] },
+    "min_11_minimal": { "recommended": null, "order": [] }
+  }
+}

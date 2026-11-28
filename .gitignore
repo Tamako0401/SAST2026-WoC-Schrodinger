@@ -1,0 +1,23 @@
+# Build outputs
+build/
+cmake-build-*/
+*.o
+*.obj
+*.exe
+*.out
+
+# IDE & Editor
+.vscode/
+.idea/
+compile_commands.json
+
+# Python & Temp
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Sandbox runtime state / lab scratch
+.schrodinger/
+overlay-lab.*/
+*.tmp
+*.log

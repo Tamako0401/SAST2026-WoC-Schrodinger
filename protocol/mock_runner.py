@@ -3,12 +3,12 @@
 Mock Linux Runtime Runner for Project Schrödinger (2026 WoC).
 
 Purpose:
-  Allows the C++ team to develop and test diff/commit/fork/merge/select logic
-  against the official JSON protocol before the Linux team finishes OverlayFS
-  mounting and namespace isolation in `runtime/`.
+  Allows you to develop and test the C++ engine's diff/commit/fork/merge/select
+  logic against the official JSON protocol before finishing OverlayFS mounting
+  and namespace isolation in `runtime/`.
 
   Note: This mock runner uses a plain directory copy instead of OverlayFS and
-  is strictly for early parallel development — final grading uses the real
+  is strictly for decoupled module testing — final grading uses your real
   Linux executor with OverlayFS.
 """
 

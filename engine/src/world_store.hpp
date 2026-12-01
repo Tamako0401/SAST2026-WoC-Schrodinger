@@ -7,7 +7,7 @@
 
 namespace schrodinger::engine {
 
-// Core state engine boundary owned by the C++ team:
+// Core state engine boundary (engine/ module):
 //   - Stage 1: Session orchestration & CLI/TUI reporting.
 //   - Stage 2: Content-based diff (text & binary), pre-commit conflict check, selective commit & rollback.
 //   - Stage 3: Persistent snapshot DAG, named worlds (fork / exec / compare).

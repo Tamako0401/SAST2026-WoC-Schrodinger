@@ -39,25 +39,25 @@ int main(int argc, char** argv) {
   }
 
   if (cmd == "exec") {
-    // TODO(Linux Group - Stage 1 & 2):
+    // TODO(runtime - Stage 1 & 2):
     // 1. Parse ExecRequest JSON from --request <file> or stdin.
     // 2. Stage 1: Prepare isolated working copy, spawn command in its own process group,
     //    capture stdout/stderr/exit_code/duration_ms, and kill the whole process group on timeout.
     // 3. Stage 2: Mount OverlayFS with lowerdir=snapshot_path, fresh upperdir/workdir,
     //    run inside merged view (optionally wrapped with Bubblewrap / namespaces),
-    //    and leave merged view mounted so the C++ engine can diff/materialize before cleanup.
+    //    and leave merged view mounted so the engine can diff/materialize before cleanup.
     schrodinger::ExecResult res;
     res.session_id = "stub";
     res.status = schrodinger::ExecStatus::kLaunchError;
-    res.error_msg = "TODO(Linux): implement `schrodinger-runtime exec` (see runtime/src/main.cpp)";
+    res.error_msg = "TODO(runtime): implement `schrodinger-runtime exec` (see runtime/src/main.cpp)";
     std::cout << schrodinger::protocol::serialize_exec_result(res) << "\n";
     return 2;
   }
 
   if (cmd == "cleanup") {
-    // TODO(Linux Group - Stage 2):
+    // TODO(runtime - Stage 2):
     // Unmount the session's OverlayFS merged view and reclaim temporary upper/work directories.
-    std::cerr << "TODO(Linux): implement `schrodinger-runtime cleanup`\n";
+    std::cerr << "TODO(runtime): implement `schrodinger-runtime cleanup`\n";
     return 2;
   }
 

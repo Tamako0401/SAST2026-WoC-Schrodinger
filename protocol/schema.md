@@ -1,7 +1,7 @@
 # Engine ↔ Runtime JSON 通信协议
 
-C++ 引擎（`engine/`）与 Linux 执行器（`runtime/`）通过标准输入输出或临时 JSON 文件交换请求与结果。
-开发阶段，C++ 组可先对接本目录下的 `mock_runner.py`，待 Linux 组完成 `schrodinger-runtime` 后无缝切换。
+引擎模块（`engine/`）与执行器模块（`runtime/`）通过标准输入输出或临时 JSON 文件交换请求与结果。
+开发阶段，你可以先让引擎对接本目录下的 `mock_runner.py` 跑通核心逻辑，待 `schrodinger-runtime` 实现完成后再无缝切换联调。
 
 ## 1. 执行请求（`ExecRequest`）
 

@@ -56,8 +56,8 @@ int main(int argc, char** argv) {
   if (cmd == "init" || cmd == "run" || cmd == "diff" || cmd == "commit" ||
       cmd == "rollback" || cmd == "fork" || cmd == "exec" || cmd == "compare" ||
       cmd == "merge" || cmd == "select") {
-    // TODO(C++ Group): implement subcommand handlers (see engine/src/world_store.hpp).
-    std::cerr << "TODO(C++): subcommand `" << cmd
+    // TODO(engine): implement subcommand handlers (see engine/src/world_store.hpp).
+    std::cerr << "TODO(engine): subcommand `" << cmd
               << "` is not implemented yet. Start from engine/src/main.cpp.\n";
     return 2;
   }

@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Checks semantic consistency after file-level merge:
-# if config.json declares port 9000 but healthcheck.sh still expects 8080, fail!
-if [[ -f healthcheck.sh ]]; then
-  cfg_port=$(grep -oE '"port":\s*[0-9]+' config.json | grep -oE '[0-9]+' | head -n1)
-  hc_port=$(grep -oE 'PORT=[0-9]+' healthcheck.sh | grep -oE '[0-9]+' | head -n1)
-  if [[ "$cfg_port" != "$hc_port" ]]; then
-    echo "SEMANTIC CONFLICT: config.json port=$cfg_port != healthcheck.sh port=$hc_port" >&2
+# Both the service configuration and the probe are required fixture inputs.
+for input in config.json healthcheck.sh; do
+  if [[ ! -f "$input" ]]; then
+    echo "MISSING INPUT: $input" >&2
     exit 1
   fi
+done
+port=$(python3 -c 'import json; print(json.load(open("config.json"))["port"])')
+if ! bash healthcheck.sh "$port"; then
+  echo "SEMANTIC CONFLICT: health check disagrees with config.json ($port)" >&2
+  exit 1
 fi
 echo "test.sh passed"

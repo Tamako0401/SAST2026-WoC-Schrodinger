@@ -1,0 +1,10 @@
+{
+  "session_id": "sess-missing-001",
+  "status": "launch_error",
+  "exit_code": -1,
+  "duration_ms": 0,
+  "stdout": "",
+  "stderr": "",
+  "view_path": "",
+  "error_msg": "snapshot_path must be a directory"
+}

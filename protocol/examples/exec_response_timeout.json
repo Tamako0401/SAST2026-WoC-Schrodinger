@@ -3,8 +3,8 @@
   "status": "timeout",
   "exit_code": -1,
   "duration_ms": 1005,
-  "stdout": "spawned background worker\n",
+  "stdout": "spawning background sleeper\n",
   "stderr": "",
   "view_path": "/tmp/schrodinger-mock-sess-timeout-001/merged",
-  "error_msg": "process exceeded timeout_ms and process group was terminated"
+  "error_msg": "process group exceeded timeout_ms"
 }

@@ -1,90 +1,161 @@
 #!/usr/bin/env python3
-"""
-Starter Repo Smoke Test (run via `ctest --test-dir build --output-on-failure`).
-
-Verifies:
-  1. Both `schrodinger` (C++ engine) and `schrodinger-runtime` (Linux executor) compiled and respond.
-  2. Engine protocol serialization matches Mock Runner's expected JSON format.
-  3. Mock Runner executes `fixtures/sample_project/build.sh` in isolation without mutating the source fixture.
-  4. Mock Runner distinguishes exit 0, exit 7, and timeout with process-group cleanup.
-"""
+"""CTest smoke test of starter binaries and the Linux mock's public protocol."""
 
 import argparse
 import json
+import os
+from pathlib import Path
 import subprocess
 import sys
-from pathlib import Path
+import tempfile
+import time
 
 
-def run(cmd, stdin_text=None):
-    return subprocess.run(cmd, input=stdin_text, capture_output=True, text=True, check=False)
+RESULT_FIELDS = {"session_id", "status", "exit_code", "duration_ms", "stdout", "stderr", "view_path", "error_msg"}
 
 
-def main() -> int:
+def check_result(result, status, exit_code):
+    assert set(result) == RESULT_FIELDS, result
+    assert (result["status"], result["exit_code"]) == (status, exit_code), result
+    assert type(result["duration_ms"]) is int and result["duration_ms"] >= 0, result
+    if status == "launch_error":
+        assert result["error_msg"] and result["view_path"] == "", result
+
+
+def running_group_members(pgid):
+    running = []
+    for statfile in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            # Fields after the final ')' start with state, parent PID, process-group ID.
+            fields = statfile.read_text(errors="replace").rsplit(")", 1)[1].split()
+            if int(fields[2]) == pgid and fields[0] not in {"Z", "X"}:
+                running.append(statfile.parent.name)
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+    return running
+
+
+def test_mock(repo, mock_cmd, sample, tmp):
+    env = dict(os.environ, TMPDIR=str(tmp))
+    root = tmp / "custom sessions"
+
+    def cli(*args, stdin=None, code=0, cwd=repo):
+        result = subprocess.run([*mock_cmd, *args], cwd=cwd, env=env, input=stdin,
+                                capture_output=True, text=True, timeout=12)
+        assert result.returncode == code, (result.stdout, result.stderr)
+        return json.loads(result.stdout)
+
+    def execute(req):
+        return cli("exec", "--request", "-", stdin=json.dumps(req))
+
+    def clean(sid, removed=True):
+        assert cli("cleanup", "--session", sid, cwd=tmp) == {
+            "ok": True, "session_id": sid, "removed": removed}
+
+    # Exercise the same unmodified, relative-path request used by the quick start.
+    assert sample == json.loads((repo / "protocol/examples/exec_request.json").read_text())
+    source = repo / sample["snapshot_path"]
+    before = {p.relative_to(source): p.read_bytes() for p in source.rglob("*") if p.is_file()}
+    result = execute(sample)
+    check_result(result, "ok", 0)
+    assert result["session_id"] == sample["session_id"] and "build/output" in result["stdout"]
+    view = Path(result["view_path"])
+    assert (view / "build/output").is_file() and not (view / "README.md").exists()
+    assert before == {p.relative_to(source): p.read_bytes() for p in source.rglob("*") if p.is_file()}
+    check_result(execute(sample), "launch_error", -1)
+    assert view.is_dir()
+    clean(result["session_id"])
+    clean(result["session_id"], removed=False)
+    assert not view.parent.exists()
+
+    # File transport + custom work_root, followed by cleanup from a different cwd.
+    req = dict(session_id="exit7", snapshot_path=str(repo / "fixtures/stage1"),
+               command=["bash", "exit7.sh"], timeout_ms=3000, work_root=str(root))
+    request_file = tmp / "request.json"
+    request_file.write_text(json.dumps(req))
+    result = cli("exec", "--request", str(request_file))
+    check_result(result, "nonzero_exit", 7)
+    assert "code 7" in result["stderr"]
+    view = Path(result["view_path"])
+    assert root == view.parent.parent
+    clean(req["session_id"])
+    assert not view.parent.exists()
+
+    # Run the fixture with an observed group leader and background member.
+    # Zombies are already stopped, and container PID 1 may reap them asynchronously.
+    command = ["bash", "-c", 'bash timeout_bg.sh & p=$!; echo "$$ $p" > pids; wait "$p"']
+    result = execute(dict(req, session_id="timeout", command=command, timeout_ms=700))
+    check_result(result, "timeout", -1)
+    assert "spawning background sleeper" in result["stdout"]
+    pgid, child = map(int, (Path(result["view_path"]) / "pids").read_text().split())
+    assert pgid > 1 and child > 1 and child != pgid
+    deadline = time.monotonic() + 2
+    while running_group_members(pgid) and time.monotonic() < deadline:
+        time.sleep(.02)
+    assert not running_group_members(pgid), "timed-out group still has a live process"
+    clean("timeout")
+
+    # Invalid transport/fields and failed spawn return protocol errors without leaking views.
+    check_result(cli("exec", stdin="{"), "launch_error", -1)
+    check_result(cli("exec", "--request", str(tmp / "missing.json")), "launch_error", -1)
+    for bad in (None, dict(req, command=[7]), dict(req, timeout_ms=True), dict(req, timeout_ms=0),
+                dict(req, session_id="../invalid"), dict(req, snapshot_path=str(tmp / "missing")),
+                dict(req, command=["./missing-executable"])):
+        check_result(execute(bad), "launch_error", -1)
+    clean(req["session_id"], removed=False)
+    assert not list(root.iterdir()), "failed requests leaked session directories"
+
+    # An unrelated directory is never a cleanup target, even with a similar name.
+    unrelated = tmp / "schrodinger-mock-unrelated" / "merged"
+    unrelated.mkdir(parents=True)
+    assert cli("cleanup", "--view", str(unrelated), code=1)["ok"] is False and unrelated.exists()
+
+    # Cleanup and duplicate launches cannot take over a running session.
+    active_req = dict(req, session_id="active",
+                      command=["bash", "-c", "touch ready; while ! test -e finish; do sleep .05; done"],
+                      timeout_ms=8000)
+    request_file.write_text(json.dumps(active_req))
+    with subprocess.Popen([*mock_cmd, "exec", "--request", str(request_file)], env=env, cwd=repo,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as active:
+        deadline = time.monotonic() + 4
+        ready = None
+        while ready is None and time.monotonic() < deadline:
+            ready = next(root.glob("schrodinger-mock-*/merged/ready"), None)
+            if ready is None:
+                time.sleep(.02)
+        assert ready is not None, "active session did not start"
+        try:
+            assert cli("cleanup", "--session", "active", code=1)["ok"] is False
+            check_result(execute(active_req), "launch_error", -1)
+            other = execute(dict(req, session_id="other"))
+            check_result(other, "nonzero_exit", 7)
+            assert cli("cleanup", "--view", other["view_path"])["ok"] is True
+        finally:
+            (ready.parent / "finish").touch()
+        stdout, stderr = active.communicate(timeout=5)
+        assert active.returncode == 0, stderr
+        check_result(json.loads(stdout), "ok", 0)
+    clean("active")
+    assert not list(root.iterdir())
+
+
+def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--engine", required=True)
-    parser.add_argument("--runtime", required=True)
-    parser.add_argument("--mock-runner", required=True)
-    parser.add_argument("--repo-root", required=True)
+    for key in ("engine", "runtime", "mock-runner", "repo-root"):
+        parser.add_argument("--" + key, required=True, type=Path)
     args = parser.parse_args()
 
-    repo = Path(args.repo_root).resolve()
-    sample_project = repo / "fixtures" / "sample_project"
-    stage1_dir = repo / "fixtures" / "stage1"
+    def binary(path, command):
+        return subprocess.run([str(path.resolve()), command], check=True, capture_output=True,
+                              text=True, timeout=5).stdout
 
-    # 1. Binary version / ping checks
-    r_eng = run([args.engine, "--version"])
-    assert r_eng.returncode == 0 and "schrodinger" in r_eng.stdout, f"Engine --version failed: {r_eng.stderr}"
-
-    r_rt = run([args.runtime, "--ping"])
-    assert r_rt.returncode == 0, f"Runtime --ping failed: {r_rt.stderr}"
-    rt_ping = json.loads(r_rt.stdout)
-    assert rt_ping.get("ok") is True, f"Unexpected runtime ping payload: {rt_ping}"
-
-    # 2. Sample protocol request from C++ engine -> Mock Runner on sample_project/build.sh
-    r_req = run([args.engine, "protocol-sample"])
-    assert r_req.returncode == 0, f"Engine protocol-sample failed: {r_req.stderr}"
-    req = json.loads(r_req.stdout)
-    req["snapshot_path"] = str(sample_project)
-
-    r_exec = run([sys.executable, args.mock_runner, "exec", "--request", "-"], stdin_text=json.dumps(req))
-    assert r_exec.returncode == 0, f"Mock runner exec failed: {r_exec.stderr}"
-    res = json.loads(r_exec.stdout)
-    assert res["status"] == "ok" and res["exit_code"] == 0, f"Unexpected build.sh result: {res}"
-
-    view = Path(res["view_path"])
-    assert (view / "build" / "output").is_file(), "Expected build/output inside isolated view"
-    assert not (view / "README.md").exists(), "Expected README.md deleted inside isolated view"
-    assert (sample_project / "README.md").is_file(), "Source fixture README.md must remain untouched!"
-    assert not (sample_project / "build").exists(), "Source fixture must not contain build/"
-
-    run([sys.executable, args.mock_runner, "cleanup", "--view", str(view)])
-    assert not view.exists(), "Mock runner cleanup did not remove view directory"
-
-    # 3. Stage 1 exit 7 & timeout behavior via Mock Runner
-    req_exit7 = {
-        "session_id": "smoke-exit7",
-        "snapshot_path": str(stage1_dir),
-        "command": ["bash", "exit7.sh"],
-        "timeout_ms": 3000,
-    }
-    res7 = json.loads(run([sys.executable, args.mock_runner, "exec", "--request", "-"], stdin_text=json.dumps(req_exit7)).stdout)
-    assert res7["status"] == "nonzero_exit" and res7["exit_code"] == 7, f"Expected exit 7: {res7}"
-    run([sys.executable, args.mock_runner, "cleanup", "--view", res7["view_path"]])
-
-    req_timeout = {
-        "session_id": "smoke-timeout",
-        "snapshot_path": str(stage1_dir),
-        "command": ["bash", "timeout_bg.sh"],
-        "timeout_ms": 400,
-    }
-    res_to = json.loads(run([sys.executable, args.mock_runner, "exec", "--request", "-"], stdin_text=json.dumps(req_timeout)).stdout)
-    assert res_to["status"] == "timeout", f"Expected timeout status: {res_to}"
-    run([sys.executable, args.mock_runner, "cleanup", "--view", res_to["view_path"]])
-
+    assert "schrodinger" in binary(args.engine, "--version")
+    assert json.loads(binary(args.runtime, "--ping"))["ok"] is True
+    sample = json.loads(binary(args.engine, "protocol-sample"))
+    with tempfile.TemporaryDirectory(prefix="schrodinger-smoke-") as tmp:
+        test_mock(args.repo_root.resolve(), [sys.executable, str(args.mock_runner.resolve())], sample, Path(tmp))
     print("Starter smoke test PASSED.")
-    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

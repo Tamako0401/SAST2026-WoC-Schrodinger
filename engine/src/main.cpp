@@ -12,6 +12,7 @@ void print_usage() {
       << "Project Schrödinger (C++ Engine Starter)\n"
       << "Usage:\n"
       << "  schrodinger --version\n"
+      << "  schrodinger protocol-sample\n"
       << "  schrodinger init <workspace>\n"
       << "  schrodinger run --workspace <dir> [--timeout <ms>] -- <cmd...>\n"
       << "  schrodinger diff <session_id>\n"
@@ -21,7 +22,9 @@ void print_usage() {
       << "  schrodinger exec <world> [--timeout <ms>] -- <cmd...>\n"
       << "  schrodinger compare <world_a> <world_b>\n"
       << "  schrodinger merge <world_a> <world_b> --into <target_world>\n"
-      << "  schrodinger select --metrics <json> --min-pass <n> --mode <minimal|fastest>\n";
+      << "  schrodinger select --metrics <json> --min-pass <n> --mode <minimal|fastest>\n"
+      << "  schrodinger select --world <name> [--world <name> ...] --tests <json>\n"
+      << "                     --min-pass <n> --mode <minimal|fastest>\n";
 }
 
 } // namespace

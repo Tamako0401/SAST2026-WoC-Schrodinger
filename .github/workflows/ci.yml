@@ -1,0 +1,37 @@
+name: WoC CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 验收到第几关（0 仅检查骨架）
+        type: choice
+        required: true
+        default: '0'
+        options: ['0', '1', '2', '3', '4', '5']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: WoC starter checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      WOC_STAGE: ${{ inputs.stage || vars.WOC_STAGE || '0' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check Linux tools and the OverlayFS lab
+        run: HOME="$RUNNER_TEMP" bash tests/check_env.sh --overlay-probe
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -DBUILD_TESTING=ON -DWOC_STAGE="$WOC_STAGE"
+          cmake --build build --parallel 2
+      - name: Run starter and selected public checks
+        working-directory: build
+        run: ctest --output-on-failure

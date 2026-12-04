@@ -1,57 +1,48 @@
 # Engine ↔ Runtime JSON 通信协议
 
-引擎模块（`engine/`）与执行器模块（`runtime/`）通过标准输入输出或临时 JSON 文件交换请求与结果。
-开发阶段，你可以先让引擎对接本目录下的 `mock_runner.py` 跑通核心逻辑，待 `schrodinger-runtime` 实现完成后再无缝切换联调。
+引擎通过两个 CLI 操作交接一次执行。真实执行器的命令名为 `schrodinger-runtime`。联调时可替换为 `python3 protocol/mock_runner.py`。在仓库根目录运行下列命令即可观察完整生命周期。
 
-## 1. 执行请求（`ExecRequest`）
-
-由 C++ 引擎发起，传给 `schrodinger-runtime exec --request <file|->`：
-
-```json
-{
-  "session_id": "sess-001",
-  "snapshot_path": "/abs/path/to/snapshots/world0",
-  "command": ["bash", "build.sh"],
-  "timeout_ms": 5000,
-  "work_root": "/tmp/schrodinger-sessions"
-}
+```bash
+python3 protocol/mock_runner.py exec --request protocol/examples/exec_request.json
+# 从 JSON 的 view_path 读取构建结果，或将其复制为新快照。
+python3 protocol/mock_runner.py cleanup --session sess-demo-001
 ```
 
-| 字段 | 类型 | 说明 |
+## 执行请求
+
+`exec --request <file>` 从 UTF-8 JSON 文件读取一个对象，`exec --request -` 从标准输入读取。相对路径以执行器进程的当前工作目录为基准，示例中的 `./fixtures/sample_project` 以仓库根目录为基准。
+
+| 字段 | 类型 | 约定 |
 | --- | --- | --- |
-| `session_id` | string | 本次执行会话的唯一标识 |
-| `snapshot_path` | string | 不可变快照目录路径（第 2 关起作为 OverlayFS 的 `lowerdir`） |
-| `command` | string[] | 待执行命令及参数（`argv` 形式，直接传入，不经多余 shell 拼接） |
-| `timeout_ms` | integer | 超时毫秒数；超时后必须终止整个子进程组 |
-| `work_root` | string | 可选，会话临时目录根路径（留空时由执行器在本地 Linux 文件系统创建） |
+| `session_id` | string | 引擎应提供唯一 ID。首字符为 ASCII 字母或数字，其余可用 ASCII 字母、数字、点、下划线和短横线，总长 1–64 个字符。Mock 对省略该字段的请求生成 ID 并在结果中返回。 |
+| `snapshot_path` | string | 已存在的快照目录。真实执行器从第 2 关起将其作为 OverlayFS 的 lowerdir。 |
+| `command` | string[] | 完整 argv。数组和可执行文件名均须非空。允许空字符串参数，路径与参数均不能含 NUL。执行器直接传递 argv，脚本可显式使用 `["bash", "build.sh"]`。 |
+| `timeout_ms` | integer | 允许 1–2147483647 毫秒，默认为 10000。超时终止整个进程组。 |
+| `work_root` | string | 可选或留空，使用执行器的本地临时目录。Mock 支持当前用户拥有且其他用户不可写的目录，或系统/当前用户拥有的 sticky 临时目录。会话目录须位于快照树之外。 |
 
-## 2. 执行结果（`ExecResult`）
+## 执行结果
 
-由 Linux 执行器输出到 `stdout`：
+`exec` 在标准输出写出一个 JSON 对象。命令的标准输出和错误输出分别放在结果字段中。成功交付协议结果时 CLI 退出码为 0，包括收到非法 JSON 或执行失败后交付的 `launch_error`。调用方先检查 CLI 退出码，再解析 JSON，通过 `status` 判断任务结果。Starter 的真实执行器入口尚待选手实现。
 
-```json
-{
-  "session_id": "sess-001",
-  "status": "ok",
-  "exit_code": 0,
-  "duration_ms": 42,
-  "stdout": "build done\n",
-  "stderr": "",
-  "view_path": "/tmp/schrodinger-sessions/sess-001/merged",
-  "error_msg": ""
-}
-```
+| 字段 | 类型 | 约定 |
+| --- | --- | --- |
+| `session_id` | string | 会话 ID。Mock 在无有效 ID 且请求无法解析时返回空串。 |
+| `status` | string | `ok`、`nonzero_exit`、`timeout`、`launch_error` 之一。 |
+| `exit_code` | integer | `ok` 为 0，`nonzero_exit` 为实际退出码（Mock 对信号终止返回负信号编号），`timeout` 与 `launch_error` 为 -1。 |
+| `duration_ms` | integer | 非负毫秒数。Mock 计入视图准备和命令运行，启动失败时可为 0。 |
+| `stdout`、`stderr` | string | 捕获的文本。Mock 将非 UTF-8 字节替换为 U+FFFD。 |
+| `view_path` | string | 可读的绝对路径，格式由执行器决定。前三种状态保留视图。`launch_error` 返回空串，调用方无需清理该请求。 |
+| `error_msg` | string | 启动失败或超时的诊断信息，正常和非零退出时为空。 |
 
-| 字段 | 取值 / 说明 |
-| --- | --- |
-| `status` | `"ok"` \| `"nonzero_exit"` \| `"timeout"` \| `"launch_error"` |
-| `exit_code` | 进程退出码；超时或启动失败时可为 `-1` |
-| `duration_ms` | 实际执行耗时（毫秒） |
-| `view_path` | 本次执行结束后的工作区合成视图路径，供 C++ 引擎做 `diff` 或固化只读快照 |
-| `error_msg` | 启动或挂载失败时的诊断信息 |
+可对照 [请求](examples/exec_request.json)、[正常结果](examples/exec_response_ok.json)、[非零退出](examples/exec_response_nonzero.json)、[超时](examples/exec_response_timeout.json) 和 [启动失败](examples/exec_response_launch_error.json)。示例中的耗时和绝对路径仅作展示。
 
-## 3. 视图交接生命周期（联调约定）
+## 视图读取和回收
 
-1. **执行阶段**：Linux 执行器准备隔离视图并运行命令，进程退出后**保持 `view_path` 可读，不立即卸载**。
-2. **读取阶段**：C++ 引擎读取 `ExecResult`，对比 `snapshot_path` 与 `view_path` 生成变更清单，或将 `view_path` 物化为新快照。
-3. **回收阶段**：C++ 引擎完成后，显式通知执行器调用 `cleanup --session <session_id>` 卸载 OverlayFS 并回收 `upper`/`work`/`merged` 临时目录。
+1. 执行器运行命令，待进程结束后保留 `view_path`。不同会话分别拥有自己的视图。重复使用尚未清理的 ID 会得到 `launch_error`，原有视图仍归原请求所有。
+2. 引擎使用返回的路径读取差异或固化快照。即使命令以非零码退出或超时，也可读取执行期间留下的变更。
+3. 引擎读取完毕后调用 `cleanup --session <session_id>`。真实执行器应先卸载视图，再回收该会话的临时目录。Mock 按 ID 在当前用户的私有索引中定位自定义 `work_root` 下的视图。两次 CLI 调用须使用同一 Linux 用户和同一临时目录环境（包括 `TMPDIR`），允许更换工作目录。
+4. 清理成功返回 `{"ok":true,"session_id":"sess-demo-001","removed":true}`。合法 ID 已无资源时仍成功，`removed` 为 `false`。正在执行的会话、非法 ID 或清理失败返回非零退出码和 `{"ok":false,"error":"诊断信息"}`。Mock 的旧参数 `--view` 仅用于已登记的精确视图路径。
+
+## Mock 的执行环境
+
+Mock 在 Linux 上复制快照，保留符号链接，并以当前用户身份运行命令。文件系统、网络和用户权限与宿主相同，命令可以访问视图以外的文件。请使用可信脚本、快照、路径和本地临时目录。实验中需要验证 Namespace、OverlayFS 和隔离策略时，使用 Linux 虚拟机与自己实现的执行器。

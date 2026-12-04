@@ -1,0 +1,9 @@
+{
+  "candidates": [
+    {"world":"Z", "passed_tests":1, "total_tests":1, "changed_files":2, "duration_ms":10},
+    {"world":"C", "passed_tests":1, "total_tests":1, "changed_files":1, "duration_ms":12},
+    {"world":"B", "passed_tests":1, "total_tests":1, "changed_files":1, "duration_ms":10},
+    {"world":"A", "passed_tests":1, "total_tests":1, "changed_files":1, "duration_ms":10}
+  ],
+  "expected": {"minimal":["A","B","C","Z"], "fastest":["A","B","Z","C"]}
+}

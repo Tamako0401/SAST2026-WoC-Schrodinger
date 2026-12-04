@@ -2,18 +2,34 @@
 set -euo pipefail
 
 echo "[overlayfs-lab] Creating temporary workspace on local Linux filesystem..."
-lab=$(mktemp -d "${HOME}/overlay-lab.XXXXXX")
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+lab_home=$(cd -- "$HOME" && pwd -P)
+case "$lab_home" in
+  *[,:\\]*) echo "OverlayFS lab requires a HOME path without comma, colon or backslash." >&2; exit 1 ;;
+esac
+lab=$(mktemp -d "$lab_home/overlay-lab.XXXXXX")
 cleanup() {
-  set +e
-  mountpoint -q "$lab/merged" && sudo umount "$lab/merged"
-  mountpoint -q "$lab/merged-b" && sudo umount "$lab/merged-b"
-  rm -rf "$lab"
+  local status=$?
+  trap - EXIT
+  if ! python3 "$script_dir/cleanup_lab.py" "$lab"; then
+    echo "[overlayfs-lab] Inspect the retained workspace: $lab" >&2
+    exit 1
+  fi
+  if (( status == 0 )); then
+    echo "[overlayfs-lab] All checks passed; workspace removed."
+  else
+    echo "[overlayfs-lab] Check failed (exit $status); workspace removed." >&2
+  fi
+  exit "$status"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+echo "[overlayfs-lab] Workspace: $lab"
 
 mkdir -p "$lab"/{lower,upper,work,merged,upper-b,work-b,merged-b}
-printf 'old\n' > "$lab/lower/edit.txt"
-printf 'keep me\n' > "$lab/lower/delete.txt"
+cp -- "$script_dir"/sample_lower/{edit.txt,delete.txt} "$lab/lower/"
 
 echo "[Step 1] Mounting initial OverlayFS view..."
 sudo mount -t overlay overlay \
@@ -22,7 +38,8 @@ sudo mount -t overlay overlay \
 
 [[ "$(cat "$lab/merged/edit.txt")" == "old" ]]
 [[ "$(cat "$lab/merged/delete.txt")" == "keep me" ]]
-[[ -z "$(ls -A "$lab/upper")" ]]
+upper_entries=$(ls -A -- "$lab/upper")
+[[ -z "$upper_entries" ]]
 echo "  PASS: merged reads lower files and upper starts empty."
 
 echo "[Step 2] Performing edit (copy-up), create, and delete (whiteout)..."
@@ -49,4 +66,3 @@ sudo mount -t overlay overlay \
 [[ ! -e "$lab/merged-b/created.txt" ]]
 sudo umount "$lab/merged-b"
 echo "  PASS: second branch starts clean from the same immutable lower."
-echo "[overlayfs-lab] All checks passed!"

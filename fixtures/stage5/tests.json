@@ -1,0 +1,6 @@
+{
+  "tests": [
+    ["bash", "-c", "test -f ready.txt"],
+    ["bash", "-c", "sleep 0.1 && test -f checked.txt"]
+  ]
+}
